@@ -57,8 +57,6 @@ fn solve(a: Rect, b: Rect, obstacles: &[Rect], bar_h: f32) -> (Option<Route>, us
     };
     let d = b.center() - a.center();
     let (order_a, order_b) = (side_order(d), side_order(Vec2::new(-d.x, -d.y)));
-    let ok_a = order_a.map(|s| stub_ok(port(a, s, bar_h), stub_end(a, s, bar_h), &inf_b));
-    let ok_b = order_b.map(|s| stub_ok(port(b, s, bar_h), stub_end(b, s, bar_h), &inf_a));
 
     let (mut xs0, mut ys0) = (Vec::new(), Vec::new());
     for r in obstacles.iter().chain([&a, &b]) {
@@ -68,15 +66,14 @@ fn solve(a: Rect, b: Rect, obstacles: &[Rect], bar_h: f32) -> (Option<Route>, us
 
     let mut nodes = 0;
     for sum in 0..=6usize {
-        for ra in 0..=3usize {
+        for (ra, &sa) in order_a.iter().enumerate() {
             let Some(rb) = sum.checked_sub(ra).filter(|&rb| rb <= 3) else {
                 continue;
             };
-            if !ok_a[ra] || !ok_b[rb] {
-                continue;
-            }
-            let (sa, sb) = (order_a[ra], order_b[rb]);
-            let (ea, eb) = (stub_end(a, sa, bar_h), stub_end(b, sb, bar_h));
+            let sb = order_b[rb];
+            let len = stub_len(a, sa, b, sb);
+            let ea = port(a, sa, bar_h) + normal(sa) * len;
+            let eb = port(b, sb, bar_h) + normal(sb) * len;
             let (xs, [ia, ib]) = lines(&xs0, [ea.x, eb.x]);
             let (ys, [ja, jb]) = lines(&ys0, [ea.y, eb.y]);
             nodes = xs.len() * ys.len();
@@ -168,8 +165,21 @@ fn port(r: Rect, s: Side, bar_h: f32) -> Vec2 {
     }
 }
 
-fn stub_end(r: Rect, s: Side, bar_h: f32) -> Vec2 {
-    port(r, s, bar_h) + normal(s) * GUTTER
+/// GUTTER, or half the gap between facing sides too close for two such stubs: overshooting
+/// stubs would need a U-turn, so the path would detour to another gutter and back.
+fn stub_len(a: Rect, sa: Side, b: Rect, sb: Side) -> f32 {
+    let gap = match (sa, sb) {
+        (Side::Right, Side::Left) => b.x - a.right(),
+        (Side::Left, Side::Right) => a.x - b.right(),
+        (Side::Bottom, Side::Top) => b.y - a.bottom(),
+        (Side::Top, Side::Bottom) => a.y - b.bottom(),
+        _ => return GUTTER,
+    };
+    if gap > 0.0 {
+        GUTTER.min(gap / 2.0)
+    } else {
+        GUTTER
+    }
 }
 
 /// The port on side `s` whose stub ends at `end`.
@@ -664,6 +674,27 @@ mod tests {
                     route(g[i], g[j], &obs, 42.0).unwrap_or_else(|| panic!("no route {i} -> {j}"));
                 assert_clear(&r, g[i], g[j], &obs);
             }
+        }
+    }
+
+    /// Title growth leaves less than two GUTTER stubs between facing tiles: the link must still
+    /// go straight across, not out to the next gutter and back.
+    #[test]
+    fn narrowed_gap_has_no_detour() {
+        for gap in [16.0, 32.0, 34.0, 44.0, 47.9, 48.0, 80.0] {
+            let a = Rect::new(0.0, 0.0, 400.0, 300.0);
+            let below = Rect::new(0.0, 300.0 + gap, 400.0, 300.0);
+            let right = Rect::new(400.0 + gap, 0.0, 400.0, 300.0);
+            for (a, b) in [(a, below), (below, a), (a, right), (right, a)] {
+                let r = route(a, b, &[], BAR).expect("route");
+                assert_eq!(r.pts.len(), 2, "gap {gap}: {r:?}");
+                assert_clear(&r, a, b, &[]);
+            }
+            // Not aligned: one jog, in the middle of the gap.
+            let b = Rect::new(100.0, 300.0 + gap, 400.0, 300.0);
+            let r = route(a, b, &[], BAR).expect("route");
+            assert_eq!(r.pts.len(), 4, "gap {gap}: {r:?}");
+            assert_clear(&r, a, b, &[]);
         }
     }
 
