@@ -1,6 +1,7 @@
 //! Turns sound into the background's stars (wireframe D of `18-audio-visualizer.html`): the
-//! bars light the single-cell stars, and each beat drops a falling star whose size, speed and
-//! brightness follow how hard it hit and whose colour follows its pitch. Screen logical px.
+//! bars light the single-cell stars, and each beat drops a falling star, then a softer one, whose
+//! size, speed and brightness follow how hard it hit and whose colour follows its pitch. They
+//! cross the whole screen along its diagonal. Screen logical px.
 
 use tc_types::{BARS, FallingStar, Rgba, Sky, Vec2};
 
@@ -21,7 +22,7 @@ const DARK: f32 = 1.0 / 255.0;
 /// A beat: the bass rose by this much within 3 frames, to this many times its average.
 const BEAT_RISE: f32 = 0.08;
 const BEAT_OVER_AVG: f32 = 1.15;
-/// Secs between two falling stars, at least.
+/// Secs between two beats, at least.
 const BEAT_GAP: f32 = 0.45;
 /// Secs between two rainbow stars, at least.
 const RAINBOW_GAP: f32 = 2.0;
@@ -30,6 +31,8 @@ const PEAK_FADE: f32 = 8.0;
 /// The pitch (0 lowest bar, 1 highest) of the warmest and the coolest falling star, from the
 /// beats of real songs.
 const PITCH: (f32, f32) = (0.3, 0.6);
+/// How far the volume stretches a tail, at most.
+const TAIL_MAX: f32 = 1.6;
 /// Hits over this aim their star at the gaps between tiles.
 const HEAVY: f32 = 0.75;
 
@@ -44,6 +47,7 @@ struct Beat {
 struct Live {
     start: Vec2,
     vel: Vec2,
+    /// Negative: still waiting off screen.
     age: f32,
     life: f32,
     tail: f32,
@@ -135,8 +139,15 @@ impl SkyState {
             s.age += dt;
         }
         self.stars.retain(|s| s.age < s.life);
-        if let Some(b) = self.beat.take() {
-            self.drop_star(b, vp, blocked);
+        // A window without a size has no diagonal.
+        if let Some(b) = self.beat.take().filter(|_| vp.x > 0.0 && vp.y > 0.0) {
+            let softer = Beat {
+                hit: b.hit * 0.7,
+                ..b
+            };
+            let late = 0.15 + 0.3 * self.rand();
+            self.drop_star(softer, late, vp, &blocked);
+            self.drop_star(b, 0.0, vp, &blocked);
         }
         let (up, down) = (1.0 - (-dt / ATTACK).exp(), 1.0 - (-dt / RELEASE).exp());
         for (b, h) in self.bars.iter_mut().zip(&mut self.held) {
@@ -150,15 +161,13 @@ impl SkyState {
         sky.bass = bass(&self.bars);
         let level = (self.bars.iter().sum::<f32>() / BARS as f32 * 3.5).min(1.0);
         sky.falling.clear();
-        sky.falling.extend(self.stars.iter().map(|s| {
-            let u = s.age / s.life;
-            FallingStar {
-                head: s.start + s.vel * s.age,
-                dir: s.vel * (1.0 / s.vel.len()),
-                tail: s.tail * (0.4 + 1.2 * level),
-                alpha: s.alpha * (u / 0.15).min((1.0 - u) / 0.2).min(1.0),
-                color: s.color,
-            }
+        let falling = self.stars.iter().filter(|s| s.age >= 0.0);
+        sky.falling.extend(falling.map(|s| FallingStar {
+            head: s.start + s.vel * s.age,
+            dir: s.vel * (1.0 / s.vel.len()),
+            tail: s.tail * (0.4 + (TAIL_MAX - 0.4) * level),
+            alpha: s.alpha,
+            color: s.color,
         }));
     }
 
@@ -168,7 +177,8 @@ impl SkyState {
         self.beat.is_some() || !self.stars.is_empty() || lit
     }
 
-    fn drop_star(&mut self, b: Beat, vp: Vec2, blocked: impl Fn(Vec2) -> bool) {
+    /// Drops a star that enters the screen in `late` secs.
+    fn drop_star(&mut self, b: Beat, late: f32, vp: Vec2, blocked: &impl Fn(Vec2) -> bool) {
         let rainbow = b.hit > 0.9 && self.since_rainbow >= RAINBOW_GAP;
         if rainbow {
             self.since_rainbow = 0.0;
@@ -177,22 +187,24 @@ impl SkyState {
         let tries = if b.hit > HEAVY { 8 } else { 1 };
         let star = (0..tries)
             .map(|_| {
-                // Down-left at 35° ± 8° below the horizontal.
-                let (sin, cos) = (145.0 + 16.0 * (self.rand() - 0.5)).to_radians().sin_cos();
+                // Parallel to the diagonal, from up to 35 % along the top (off < 0) or right edge
+                // to the opposite edge.
+                let off = 0.7 * (self.rand() - 0.5);
+                let diagonal = Vec2::new(-vp.x, vp.y);
+                let speed = 0.25 + 0.2 * b.hit; // diagonals per sec
+                let tail = 20.0 + 120.0 * b.hit;
                 Live {
-                    start: Vec2::new(
-                        vp.x * (0.25 + 0.85 * self.rand()),
-                        -20.0 + (vp.y * 0.5 + 20.0) * self.rand(),
-                    ),
-                    vel: Vec2::new(cos, sin) * (200.0 + 340.0 * b.hit),
-                    age: 0.0,
-                    life: 0.9 + 0.5 * b.hit,
-                    tail: 20.0 + 120.0 * b.hit,
+                    start: Vec2::new(vp.x * (1.0 + off.min(0.0)), vp.y * off.max(0.0)),
+                    vel: diagonal * speed,
+                    age: -late,
+                    // Until the tail is off screen too.
+                    life: (1.0 - off.abs() + tail * TAIL_MAX / diagonal.len()) / speed,
+                    tail,
                     alpha: 0.3 + 0.7 * b.hit,
                     color: (!rainbow).then(|| hsl(15.0 + 205.0 * cool, 0.9, 0.7)),
                 }
             })
-            .min_by_key(|s| s.hidden(vp, &blocked));
+            .min_by_key(|s| s.hidden(vp, blocked));
         self.stars.extend(star);
     }
 
@@ -241,7 +253,7 @@ mod tests {
     struct Rig {
         s: SkyState,
         sky: Sky,
-        /// Every star dropped, as it started.
+        /// The first star of every beat, as it started.
         dropped: Vec<Live>,
     }
 
@@ -280,14 +292,42 @@ mod tests {
     }
 
     #[test]
-    fn a_kick_drops_one_star() {
+    fn a_kick_drops_a_star_and_a_softer_late_one() {
         let mut r = Rig::new();
-        r.kick(0.8, 0.0, 10);
+        r.play(frame(0.8, 0.0), |_| false);
+        assert_eq!(r.sky.falling.len(), 1, "the late one waits");
+        r.kick(0.0, 0.0, 14);
         assert_eq!(r.dropped.len(), 1);
-        assert_eq!(r.sky.falling.len(), 1);
-        let f = r.sky.falling[0];
+        let [late, f] = r.sky.falling[..] else {
+            panic!("{} stars", r.sky.falling.len());
+        };
+        assert!(late.alpha < f.alpha);
         assert!(f.dir.x < 0.0 && f.dir.y > 0.0, "down-left: {:?}", f.dir);
         assert!(r.s.live());
+    }
+
+    #[test]
+    fn stars_cross_the_screen_down_its_diagonal() {
+        let mut r = Rig::new();
+        for _ in 0..40 {
+            r.kick(0.8, 0.0, 15);
+        }
+        for s in &r.dropped {
+            assert!(s.start.x == VP.x || s.start.y == 0.0, "{:?}", s.start);
+            let end = s.start + s.vel * s.life;
+            let tail_end = end + s.vel * (-s.tail * TAIL_MAX / s.vel.len());
+            assert!(tail_end.x < 1.0 || tail_end.y > VP.y - 1.0, "{tail_end:?}");
+            assert!((end - s.start).len() > 0.65 * VP.len());
+            assert!((s.vel.y / -s.vel.x - VP.y / VP.x).abs() < 1e-3);
+        }
+    }
+
+    #[test]
+    fn a_window_without_a_size_gets_no_star() {
+        let mut r = Rig::new();
+        r.s.hear(&frame(0.8, 0.0));
+        r.s.step(FRAME, Vec2::default(), |_| false, &mut r.sky);
+        assert!(r.sky.falling.is_empty());
     }
 
     #[test]
@@ -321,7 +361,6 @@ mod tests {
         assert!(hard.tail > soft.tail * 1.5);
         assert!(hard.alpha > soft.alpha * 1.3);
         assert!(hard.vel.len() > soft.vel.len() * 1.3);
-        assert!(hard.life > soft.life);
     }
 
     #[test]
@@ -351,8 +390,8 @@ mod tests {
 
     #[test]
     fn a_heavy_star_prefers_the_gap() {
-        // Tiles cover all but the right third. Of 5 points on each path, how many are hidden?
-        let tiles = |p: Vec2| p.x < 1060.0;
+        // Tiles cover all above the diagonal. Of 5 points on each path, how many are hidden?
+        let tiles = |p: Vec2| p.x / VP.x + p.y / VP.y < 1.0;
         let hidden = |aim: bool| {
             let mut r = Rig::new();
             for _ in 0..40 {
@@ -388,7 +427,7 @@ mod tests {
             r.play([1.0; BARS], |_| false);
         }
         assert!(r.sky.bars[20] > 0.9 && r.sky.bass > 0.9);
-        for _ in 0..60 {
+        for _ in 0..150 {
             r.s.step(1.0 / 30.0, VP, |_| false, &mut r.sky);
         }
         assert!(!r.s.live());
@@ -400,7 +439,7 @@ mod tests {
         let mut r = Rig::new();
         r.kick(0.8, 0.3, 15);
         assert!(r.s.live());
-        for _ in 0..60 {
+        for _ in 0..150 {
             r.play(QUIET, |_| false);
         }
         assert!(!r.s.live());

@@ -431,18 +431,23 @@ fn falling_star_streaks_up_right_from_its_head() {
 }
 
 #[test]
-fn rainbow_star_changes_hue_along_its_tail() {
+fn rainbow_star_trails_six_stripes() {
     let gpu = gpu!();
     let (img, lit) = falling(&gpu, None, "background_falling_rainbow");
-    let hues: Vec<f32> = lit
+    assert_on_the_grid(&img);
+    assert!(
+        near(cell_px(&img, 16, 33), Rgba::hex(0xFFFFFF), 2),
+        "a white head"
+    );
+    let mut hues: Vec<i32> = lit
         .iter()
         .map(|&(c, r)| cell_px(&img, c, r))
-        .filter(|&p| sat(p) > 20)
-        .map(hue)
+        .filter(|&p| sat(p) > 100)
+        .map(|p| (hue(p) / 5.0).round() as i32)
         .collect();
-    let spread = hues.iter().cloned().fold(f32::MIN, f32::max)
-        - hues.iter().cloned().fold(f32::MAX, f32::min);
-    assert!(hues.len() >= 5 && spread > 40.0, "{hues:?}");
+    hues.sort();
+    hues.dedup_by(|a, b| *a - *b <= 1);
+    assert_eq!(hues.len(), 6, "{hues:?}");
 }
 
 #[test]

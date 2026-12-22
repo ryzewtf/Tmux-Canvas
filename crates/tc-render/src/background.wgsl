@@ -21,13 +21,13 @@ struct Globals {
     trail: array<vec4f, 64>, // oldest first: x, y, life, width (negative = starts a stroke)
     // Falling stars, 3 each (renderer.rs `pack_falling`): head.xy, dir.xy | tail length, alpha,
     // 1 = rainbow, _ | colour. Logical px.
-    falling: array<vec4f, 15>,
+    falling: array<vec4f, 48>,
     bars: array<vec4f, 10>, // sound levels 0..1, lowest pitch first
 }
 @group(0) @binding(0) var<uniform> g: Globals;
 
 const TRAIL_MAX: i32 = 64;
-const STAR_MAX: u32 = 5u;
+const STAR_MAX: u32 = 16u;
 const BARS: u32 = 40u;
 // Logical px: the grid pitch and the cell inside it (a 1 px gap).
 const PITCH: f32 = 6.0;
@@ -105,17 +105,37 @@ fn trail_at(p: vec2f) -> vec2f {
 
 // The falling star colour and alpha on cell `cell` (logical px grid): a point every half pitch
 // from the head along the tail, the first one inside the cell picks its step of
-// [1, 0.6, 0.35, 0.15].
+// [1, 0.6, 0.35, 0.15]. A rainbow star is a plus of 5 white cells that trails 6 wavy stripes.
 fn falling_stars(cell: vec2f) -> vec4f {
     let lo = cell * PITCH;
     let hi = lo + vec2f(PITCH);
     var out = vec4f(0.0);
+    var stripes = array<vec3f, 6>(
+        vec3f(1.0, 0.25, 0.3), vec3f(1.0, 0.6, 0.2), vec3f(1.0, 0.95, 0.35),
+        vec3f(0.35, 0.95, 0.4), vec3f(0.3, 0.65, 1.0), vec3f(0.65, 0.4, 1.0),
+    );
     for (var i = 0u; i < min(g.falling_n, STAR_MAX); i++) {
         let a = g.falling[3u * i];
         let b = g.falling[3u * i + 1u];
         let head = a.xy;
         let back = -a.zw; // from the head along the tail
         let tl = b.x;
+        if b.z > 0.5 {
+            let r = lo + 0.5 * PITCH - head;
+            let along = dot(r, back);
+            let wave = select(-0.25, 0.25, fract(along / 48.0 + g.time * 1.5) < 0.5) * PITCH;
+            let stripe = floor((dot(r, vec2f(-back.y, back.x)) + wave) / PITCH + 3.0);
+            let from_head = abs(cell - floor(head / PITCH));
+            if from_head.x + from_head.y <= 1.0 {
+                out = vec4f(1.0, 1.0, 1.0, b.y);
+            } else if along >= 0.0 && along < tl && stripe >= 0.0 && stripe < 6.0 {
+                let al = b.y * min(1.0, 2.0 * (1.0 - along / tl));
+                if al > out.a {
+                    out = vec4f(stripes[u32(stripe)], al);
+                }
+            }
+            continue;
+        }
         // Where the tail's line runs through this cell (slab test), as a distance range.
         let inv = 1.0 / select(back, vec2f(1e-6), abs(back) < vec2f(1e-6));
         let t1 = (lo - head) * inv;
@@ -133,11 +153,7 @@ fn falling_stars(cell: vec2f) -> vec4f {
         if al <= out.a {
             continue;
         }
-        var c = g.falling[3u * i + 2u].rgb;
-        if b.z > 0.5 {
-            c = hsl(q * 300.0 + g.time * 90.0, 0.9, 0.7);
-        }
-        out = vec4f(c, al);
+        out = vec4f(g.falling[3u * i + 2u].rgb, al);
     }
     return out;
 }

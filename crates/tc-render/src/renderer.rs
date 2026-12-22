@@ -38,7 +38,7 @@ struct Globals {
 }
 
 /// Falling stars drawn; older ones are dropped. Matches background.wgsl.
-const STAR_MAX: usize = 5;
+const STAR_MAX: usize = 16;
 
 /// The newest `STAR_MAX` falling stars as background.wgsl reads them, 3 vectors each: head,
 /// dir | tail, alpha, 1 = rainbow, _ | colour. Logical px. And their count.
@@ -695,7 +695,7 @@ mod tests {
     #[test]
     fn pack_falling_keeps_the_newest_stars() {
         use tc_types::{Rgba, Vec2};
-        let stars: Vec<FallingStar> = (0..7)
+        let stars: Vec<FallingStar> = (0..STAR_MAX + 2)
             .map(|n| FallingStar {
                 head: Vec2::new(n as f32, 1.0),
                 dir: Vec2::new(-0.8, 0.6),

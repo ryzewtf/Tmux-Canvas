@@ -70,7 +70,7 @@ pub struct TrailPoint {
 pub const BARS: usize = 40;
 
 /// A star falling on a beat: head in screen logical px, `dir` the unit vector it falls along,
-/// `tail` in logical px. `color: None` = a rainbow along the tail.
+/// `tail` in logical px. `color: None` = a tail of rainbow stripes.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct FallingStar {
     pub head: Vec2,

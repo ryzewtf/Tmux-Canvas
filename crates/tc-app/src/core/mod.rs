@@ -868,7 +868,7 @@ mod tests {
         c.tick(1.0 / 30.0);
         assert!(c.overlays.sky.bars[0] > 0.3, "eases in, lit within a frame");
         assert_eq!(c.overlays.sky.falling.len(), 1);
-        for _ in 0..90 {
+        for _ in 0..150 {
             c.pump();
             c.tick(1.0 / 30.0);
         }
