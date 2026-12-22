@@ -1,0 +1,42 @@
+[workspace]
+resolver = "3"
+members = ["crates/*"]
+
+[workspace.package]
+edition = "2024"
+rust-version = "1.89"
+license = "MIT"
+
+[workspace.dependencies]
+tc-types = { path = "crates/tc-types" }
+tc-layout = { path = "crates/tc-layout" }
+tc-motion = { path = "crates/tc-motion" }
+tc-tmux = { path = "crates/tc-tmux" }
+tc-hook = { path = "crates/tc-hook" }
+tc-term = { path = "crates/tc-term" }
+tc-config = { path = "crates/tc-config" }
+tc-render = { path = "crates/tc-render" }
+tc-ui = { path = "crates/tc-ui" }
+winit = "=0.30.13"
+wgpu = "=30.0.2"
+glyphon = "=0.12.0"
+cosmic-text = "0.19"
+alacritty_terminal = "=0.26.0"
+copypasta = "=0.10.2"
+raw-window-handle = "0.6.2"
+# Same versions winit 0.30 already pulls in; used for Wayland touchpad pinch (tc-app gestures.rs).
+wayland-client = "0.31.15"
+wayland-backend = { version = "0.3.17", features = ["client_system"] }
+wayland-protocols = { version = "0.32.13", features = ["client", "unstable"] }
+rustix = { version = "1.1.6", features = ["event"] }
+toml = "0.9.8"
+serde_json = { version = "1.0.157", features = ["preserve_order"] }
+similar = "3.2.1"
+crossbeam-channel = "0.5.17"
+image = { version = "0.25.10", default-features = false, features = ["png"] }
+pollster = "1.0.3"
+bytemuck = { version = "1.25", features = ["derive"] }
+anyhow = "1"
+log = "0.4"
+env_logger = "0.11"
+tempfile = "3"
