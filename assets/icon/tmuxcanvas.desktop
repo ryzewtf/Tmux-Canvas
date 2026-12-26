@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=tmuxcanvas
+Comment=Every tmux session on localhost and your ssh hosts on one zoomable canvas
+Exec=tmuxcanvas
+Icon=tmuxcanvas
+Terminal=false
+Categories=System;TerminalEmulator;
+StartupWMClass=tmuxcanvas

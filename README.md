@@ -69,6 +69,8 @@ tmuxcanvas
 
 This puts `tmuxcanvas` in `~/.cargo/bin`. Every host you want to see needs tmux 3.2 or newer.
 
+To add the icon and a launcher entry, run `assets/icon/install.sh` (needs `librsvg`).
+
 Then click **Install status hook** in a host's frame header to get agent statuses from that host ([what it changes](#status-hook)).
 
 On Hyprland, for example, to start it on a key and keep it on workspace 1:
